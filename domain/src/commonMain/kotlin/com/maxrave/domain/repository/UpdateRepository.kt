@@ -8,5 +8,6 @@ interface UpdateRepository {
     fun checkForGithubReleaseUpdate(): Flow<Resource<UpdateData>>
     fun checkForFdroidUpdate(): Flow<Resource<UpdateData>>
 
-    fun getFdroidSigningKeys(): Flow<Resource<List<String>>>
+    /** Trusted MELORA certificate fingerprints, fetched, validated and cached. */
+    fun getTrustedSigningFingerprints(expectedVersion: String): Flow<Resource<List<String>>>
 }

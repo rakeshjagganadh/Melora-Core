@@ -1225,6 +1225,33 @@ internal class DataStoreManagerImpl(
         }
     }
 
+    override val youtubeLoginDialogLaunchCount: Flow<Int> =
+        settingsDataStore.data.map { preferences ->
+            preferences[YOUTUBE_LOGIN_DIALOG_LAUNCH_COUNT] ?: 0
+        }
+
+    override val youtubeLoginDialogLastShownAt: Flow<Int> =
+        settingsDataStore.data.map { preferences ->
+            preferences[YOUTUBE_LOGIN_DIALOG_LAST_SHOWN_AT] ?: 0
+        }
+
+    override suspend fun incrementYoutubeLoginDialogLaunchCount() {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                val current = settings[YOUTUBE_LOGIN_DIALOG_LAUNCH_COUNT] ?: 0
+                settings[YOUTUBE_LOGIN_DIALOG_LAUNCH_COUNT] = current + 1
+            }
+        }
+    }
+
+    override suspend fun setYoutubeLoginDialogLastShownAt(count: Int) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[YOUTUBE_LOGIN_DIALOG_LAST_SHOWN_AT] = count
+            }
+        }
+    }
+
     override val autoCheckForUpdates =
         settingsDataStore.data.map { preferences ->
             preferences[AUTO_CHECK_FOR_UPDATES] ?: TRUE
@@ -1909,6 +1936,8 @@ internal class DataStoreManagerImpl(
         val KEEP_YOUTUBE_PLAYLIST_OFFLINE = stringPreferencesKey("keep_youtube_playlist_offline")
         val COMBINE_LOCAL_AND_YOUTUBE_LIKED = stringPreferencesKey("combine_local_and_youtube_liked")
         val SHOULD_SHOW_LOG_IN_REQUIRED_ALERT = stringPreferencesKey("should_show_log_in_required_alert")
+        val YOUTUBE_LOGIN_DIALOG_LAUNCH_COUNT = intPreferencesKey("youtube_login_dialog_launch_count")
+        val YOUTUBE_LOGIN_DIALOG_LAST_SHOWN_AT = intPreferencesKey("youtube_login_dialog_last_shown_at")
         val AUTO_CHECK_FOR_UPDATES = stringPreferencesKey("auto_check_for_updates")
         val UPDATE_CHANNEL = stringPreferencesKey("update_channel")
         val PLAYBACK_SPEED = floatPreferencesKey("playback_speed")

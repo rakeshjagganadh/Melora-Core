@@ -377,6 +377,14 @@ interface DataStoreManager {
 
     suspend fun setShouldShowLogInRequiredAlert(shouldShow: Boolean)
 
+    val youtubeLoginDialogLaunchCount: Flow<Int>
+
+    val youtubeLoginDialogLastShownAt: Flow<Int>
+
+    suspend fun incrementYoutubeLoginDialogLaunchCount()
+
+    suspend fun setYoutubeLoginDialogLastShownAt(count: Int)
+
     val autoCheckForUpdates: Flow<String>
 
     suspend fun setAutoCheckForUpdates(autoCheck: Boolean)

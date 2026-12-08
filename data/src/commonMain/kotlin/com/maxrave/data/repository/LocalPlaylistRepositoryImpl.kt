@@ -157,16 +157,22 @@ internal class LocalPlaylistRepositoryImpl(
         }
     }
 
-    override suspend fun getFullPlaylistTracks(id: Long): List<SongEntity> {
+    override suspend fun getFullPlaylistTracks(
+        id: Long,
+        filterState: FilterState,
+    ): List<SongEntity> {
         val playlist = localDataSource.getLocalPlaylist(id) ?: return emptyList()
         Logger.d(TAG, "getFullPlaylistTracks: $playlist")
+        // Older first and newer first are position ASC and DESC (their time only cuts the screen's
+        // pages), so both read the custom order, newer first reversed; title pages by title.
+        val pagedBy = if (filterState == FilterState.Title) FilterState.Title else FilterState.CustomOrder
         val tracks = mutableListOf<SongEntity>()
         var currentPage = 0
         while (true) {
             val pairs =
                 localDataSource.getPlaylistPairSongByOffset(
                     playlistId = id,
-                    filterState = FilterState.CustomOrder,
+                    filterState = pagedBy,
                     offset = currentPage,
                 )
             if (pairs.isNullOrEmpty()) {
@@ -185,12 +191,7 @@ internal class LocalPlaylistRepositoryImpl(
             tracks.addAll(sorted)
             currentPage++
         }
-        return tracks
-    }
-
-    override suspend fun getListTrackVideoId(id: Long): List<String> {
-        val playlist = localDataSource.getLocalPlaylist(id)
-        return playlist?.tracks ?: emptyList()
+        return if (filterState == FilterState.NewerFirst) tracks.reversed() else tracks
     }
 
     override fun insertLocalPlaylist(
@@ -870,13 +871,19 @@ internal class LocalPlaylistRepositoryImpl(
             localDataSource.insertPairSongLocalPlaylist(pairSongLocalPlaylist)
         }
 
-    override fun getPlaylistPairSongByListPosition(
+    override fun getPlaylistPairSongByRowIds(
         playlistId: Long,
-        listPosition: List<Int>,
+        rowIds: List<Int>,
     ): Flow<List<PairSongLocalPlaylist>?> =
         flow {
-            emit(localDataSource.getPlaylistPairSongByListPosition(playlistId, listPosition))
+            // SQL hands the rows back in table order, which is how a shuffle used to come out as
+            // one random song and then the playlist from the top (#2520).
+            val rank = rowIds.withIndex().associate { (index, id) -> id to index }
+            emit(localDataSource.getPlaylistPairSongByRowIds(playlistId, rowIds).sortedBy { rank[it.id] })
         }.flowOn(Dispatchers.IO)
+
+    override suspend fun getPlaylistRows(playlistId: Long): List<PairSongLocalPlaylist> =
+        withContext(Dispatchers.IO) { localDataSource.getAllPlaylistPairSongByPosition(playlistId) }
 
     override fun getPlaylistPairSongByOffset(
         playlistId: Long,

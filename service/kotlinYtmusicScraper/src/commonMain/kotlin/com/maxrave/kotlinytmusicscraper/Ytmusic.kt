@@ -1,5 +1,6 @@
 package com.maxrave.kotlinytmusicscraper
 
+import com.maxrave.common.Config
 import com.maxrave.domain.extension.now
 import com.maxrave.kotlinytmusicscraper.extractor.Extractor
 import com.maxrave.kotlinytmusicscraper.models.Context
@@ -97,6 +98,10 @@ private const val DOWNLOAD_USER_AGENT =
         "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 private const val DEFAULT_PARALLEL_DOWNLOADS = 4
 private const val CHUNK_SIZE = 1024L * 1024L // 1MB per chunk
+
+/** MELORA-controlled update feed, in the same shape F-Droid used to provide. */
+private const val MELORA_UPDATES_URL =
+    "https://raw.githubusercontent.com/rakeshjagganadh/Melora/main/distribution/updates.json"
 
 class Ytmusic {
     val normalJson =
@@ -723,14 +728,12 @@ class Ytmusic {
         }
 
     suspend fun checkForFdroidUpdate() =
-        httpClient.get("https://f-droid.org/api/v1/packages/com.maxrave.simpmusic") {
+        httpClient.get(MELORA_UPDATES_URL) {
             contentType(ContentType.Application.Json)
         }
 
-    suspend fun fdroidMetadata() =
-        httpClient.get(
-            "https://raw.githubusercontent.com/f-droid/fdroiddata/master/metadata/com.maxrave.simpmusic.yml",
-        )
+    /** MELORA-owned, versioned signing-trust manifest. Never a third-party key source. */
+    suspend fun meloraTrustManifest() = httpClient.get(Config.MELORA_TRUST_MANIFEST_URL)
 
     suspend fun playlist(playlistId: String) =
         httpClient.post("browse") {

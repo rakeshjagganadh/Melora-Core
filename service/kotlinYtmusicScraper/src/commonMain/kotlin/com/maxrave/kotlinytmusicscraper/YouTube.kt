@@ -913,16 +913,9 @@ class YouTube {
             ytMusic.checkForFdroidUpdate().body<FdroidResponse>()
         }
 
-    /**
-     * SHA-256 of our release signing certificates: F-Droid ships the APK we sign, so it pins our keys.
-     * The field is either one inline value or a YAML list (`- <hex>` per line), e.g. after a key rotation.
-     */
-    suspend fun getFdroidSigningKeys(): Result<List<String>> =
-        runCatching {
-            val metadata = ytMusic.fdroidMetadata().bodyAsText()
-            val field = checkNotNull(Regex("""AllowedAPKSigningKeys:((?:\s*-?\s*[0-9a-f]{64})+)""").find(metadata)).groupValues[1]
-            Regex("[0-9a-f]{64}").findAll(field).map { it.value }.toList()
-        }
+    /** Raw MELORA trust manifest. Parsing and validation happen in the domain layer. */
+    suspend fun getMeloraTrustManifest(): Result<String> =
+        runCatching { ytMusic.meloraTrustManifest().bodyAsText() }
 
     suspend fun newRelease(): Result<ExplorePage> =
         runCatching {
@@ -1361,8 +1354,8 @@ class YouTube {
                     ?: ytInitialData.responseContext.webResponseContextExtensionData
                         ?.ytConfigData
                         ?.visitorData
-            Logger.d(TAG, "Visitor Data $visitorData")
-            Logger.d(TAG, "New Cookie $cookie")
+            Logger.d(TAG, "Visitor Data ${if (visitorData.isNullOrEmpty()) "absent" else "present"}")
+            Logger.d(TAG, "New Cookie ${if (cookie.isEmpty()) "absent" else "present"}")
             Logger.d(TAG, "Playback Tracking $playbackTracking")
             return Triple(cookie, visitorData ?: this@YouTube.visitorData ?: "", playbackTracking)
         } catch (e: Exception) {

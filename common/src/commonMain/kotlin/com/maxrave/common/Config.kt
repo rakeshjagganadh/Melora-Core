@@ -9,14 +9,26 @@ import kotlinx.datetime.LocalTime
 import kotlinx.datetime.Month
 
 object Config {
+    /** MELORA's independent Android identity. */
+    const val MELORA_APPLICATION_ID = "org.melora.music"
+
+    /** Versioned, MELORA-owned trust manifest. Hosted in the new repository until a domain exists. */
+    const val MELORA_TRUST_MANIFEST_URL =
+        "https://raw.githubusercontent.com/rakeshjagganadh/Melora/main/distribution/signing.json"
+
+    /** Pinned fallback when neither the manifest nor a cached copy is reachable. Public, not a secret. */
+    const val MELORA_PINNED_FINGERPRINT = "9ebc39b0ef24d485128a4e585b002f706ea97fcab91d5b3c33675f70ffdbcd8b"
+
+    const val MELORA_RELEASES_URL = "https://github.com/rakeshjagganadh/Melora/releases"
+
     /**
      * Anything else is our APK renamed and re-signed by someone. The last one is the vivo build
      * (vivoAndroidApp): vivo's Origin Island only follows packages on vivo's own list.
      */
     val OFFICIAL_PACKAGE_NAMES =
         setOf(
-            "com.maxrave.simpmusic",
-            "com.maxrave.simpmusic.dev",
+            MELORA_APPLICATION_ID,
+            "$MELORA_APPLICATION_ID.dev",
             "com.spotify.music",
         )
 
