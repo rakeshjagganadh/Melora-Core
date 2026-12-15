@@ -661,8 +661,9 @@ object MEDIA_CUSTOM_COMMAND {
 
 object MEDIA_NOTIFICATION {
     const val NOTIFICATION_ID = 200
-    const val NOTIFICATION_CHANNEL_NAME = "SimpMusic Playback Notification"
-    const val NOTIFICATION_CHANNEL_ID = "SimpMusic Playback Notification ID"
+    const val NOTIFICATION_CHANNEL_NAME = "Melora Playback Notification"
+    /** MELORA-named playback channel. Existing installs migrate their settings from the legacy ID. */
+    const val NOTIFICATION_CHANNEL_ID = "Melora Playback Notification ID"
 }
 
 const val SETTINGS_FILENAME = "settings"

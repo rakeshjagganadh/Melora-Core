@@ -76,6 +76,8 @@ internal class SimpleMediaService :
         super.onCreate()
         Logger.w("Service", "Simple Media Service Created")
 
+        PlaybackNotificationChannelMigration.migrate(this)
+
         setMediaNotificationProvider(
             DefaultMediaNotificationProvider(
                 this,
