@@ -76,6 +76,9 @@ kotlin {
                 implementation(projects.lyricsService)
                 implementation(projects.spotify)
                 implementation(projects.kotlinYtmusicScraper)
+                // Shared Ktor engine selection for the update downloader.
+                implementation(projects.ktorExt)
+                implementation(libs.okio)
                 implementation(projects.kizzy)
                 // Rich Presence over OAuth, used instead of kizzy when the build carries a Discord
                 // application id (only Full builds do).
@@ -110,6 +113,7 @@ kotlin {
         commonTest {
             dependencies {
                 implementation(libs.kotlin.test)
+                implementation(libs.ktor.client.mock)
             }
         }
 
