@@ -34,5 +34,10 @@ interface CommonRepository {
 
     suspend fun writeTextToFile(text: String, filePath: String): Boolean
 
+    suspend fun deleteFile(filePath: String): Boolean
+
+    /** Idempotent rewrite of legacy plaintext session data into platform-secure storage. */
+    suspend fun migrateStoredCredentials()
+
     suspend fun getCookiesFromInternalDatabase(url: String, packageName: String): CookieItem
 }

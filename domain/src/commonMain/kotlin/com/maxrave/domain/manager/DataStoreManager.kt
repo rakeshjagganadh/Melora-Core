@@ -82,6 +82,9 @@ interface DataStoreManager {
 
     suspend fun setLoggedIn(logged: Boolean)
 
+    /** One-time, idempotent rewrite of legacy plaintext session credentials into secure storage. */
+    suspend fun migrateLegacyCredentials()
+
     val normalizeVolume: Flow<String>
 
     suspend fun setNormalizeVolume(normalize: Boolean)
@@ -392,6 +395,16 @@ interface DataStoreManager {
     val updateChannel: Flow<String>
 
     suspend fun setUpdateChannel(channel: String)
+
+    /**
+     * The distribution this installation was first launched as ("full" / "foss"). Persisted so
+     * an update can never silently switch variants. Null means the marker has not been written
+     * yet (an install that predates the updater); update selection then offers nothing.
+     */
+    val updateVariant: Flow<String?>
+
+    /** Writes the marker only when it is absent or invalid; a valid existing value is kept. */
+    suspend fun setUpdateVariantIfUnset(variant: String)
 
     val playbackSpeed: Flow<Float>
 

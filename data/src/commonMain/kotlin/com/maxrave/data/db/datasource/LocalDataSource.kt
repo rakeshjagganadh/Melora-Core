@@ -2,6 +2,8 @@ package com.maxrave.data.db.datasource
 
 import DatabaseDao
 import com.maxrave.data.db.MusicDatabase
+import com.maxrave.data.security.SessionCipher
+import com.maxrave.data.security.SessionEnvelope
 import com.maxrave.domain.data.entities.AlbumEntity
 import com.maxrave.domain.data.entities.ArtistEntity
 import com.maxrave.domain.data.entities.ArtistMotionEntity
@@ -632,13 +634,38 @@ internal class LocalDataSource(
         videoId: String,
     ) = databaseDao.deletePairSongLocalPlaylist(playlistId, videoId)
 
-    suspend fun getGoogleAccounts() = databaseDao.getAllGoogleAccount()
+    suspend fun getGoogleAccounts() = databaseDao.getAllGoogleAccount().map { it.revealed() }
 
-    suspend fun insertGoogleAccount(googleAccountEntity: GoogleAccountEntity) = databaseDao.insertGoogleAccount(googleAccountEntity)
+    suspend fun insertGoogleAccount(googleAccountEntity: GoogleAccountEntity) =
+        databaseDao.insertGoogleAccount(googleAccountEntity.protected())
 
-    suspend fun getUsedGoogleAccount() = databaseDao.getUsedGoogleAccount()
+    suspend fun getUsedGoogleAccount() = databaseDao.getUsedGoogleAccount()?.revealed()
 
     suspend fun deleteGoogleAccount(email: String) = databaseDao.deleteGoogleAccount(email)
+
+    /** Rewrites any legacy plaintext account cookie in place. Safe to repeat. */
+    suspend fun migrateStoredAccountCookies() {
+        databaseDao.getAllGoogleAccount().forEach { stored ->
+            if (
+                stored.cache?.let { SessionEnvelope.isProtected(it) } == false ||
+                stored.netscapeCookie?.let { SessionEnvelope.isProtected(it) } == false
+            ) {
+                databaseDao.insertGoogleAccount(stored.protected())
+            }
+        }
+    }
+
+    private fun GoogleAccountEntity.protected() =
+        copy(
+            cache = cache?.let { SessionCipher.protect(it) },
+            netscapeCookie = netscapeCookie?.let { SessionCipher.protect(it) },
+        )
+
+    private fun GoogleAccountEntity.revealed() =
+        copy(
+            cache = cache?.let { SessionCipher.reveal(it) },
+            netscapeCookie = netscapeCookie?.let { SessionCipher.reveal(it) },
+        )
 
     suspend fun updateGoogleAccountUsed(
         email: String,

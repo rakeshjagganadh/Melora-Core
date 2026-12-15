@@ -149,6 +149,11 @@ class Ytmusic {
     // second signed-in account makes YouTube answer as if not logged in.
     var authUser: Int = 0
 
+    // After a rejected authenticated request, pause sending the stored session for a short while.
+    // The cookie itself is kept, so the user remains signed in and no new login UI is introduced.
+    @Volatile
+    private var authCooldownUntilMs = 0L
+
     // TIDAL credentials. Empty until CommonRepositoryImpl pushes the values fetched from the
     // remote config (cached in DataStore). Deliberately NOT hard-coded in source — while
     // empty, TIDAL metadata lookups fail silently until the first successful fetch.
@@ -177,6 +182,8 @@ class Ytmusic {
             expectSuccess = true
             install(CurlLogger) {
                 logger = { Logger.d(TAG, it) }
+                // The curl command is diagnostic only; never copy session headers into logs.
+                redactHeaders = setOf("Authorization", "Cookie", "X-Goog-Visitor-Id", "X-Goog-Pageid", "X-Goog-Authuser")
             }
             // Every rejected sign-in on this client lands in the app log in one place. Host and path
             // only: the query and headers carry the cookie and the account.
@@ -186,6 +193,8 @@ class Ytmusic {
                         (cause as? ClientRequestException)?.response?.status
                             ?: return@handleResponseExceptionWithRequest
                     if (status == HttpStatusCode.Unauthorized || status == HttpStatusCode.Forbidden) {
+                        authCooldownUntilMs =
+                            now().toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds() + 30_000L
                         Logger.w("Auth", "YouTube: ${request.url.host}${request.url.encodedPath} answered ${status.value}")
                     }
                 }
@@ -195,7 +204,7 @@ class Ytmusic {
                 allowHttpsDowngrade = true
             }
             install(Logging) {
-                logger = io.ktor.client.plugins.logging.Logger.DEFAULT
+                logger = RedactingLogger
                 level = LogLevel.ALL
             }
             install(ContentNegotiation) {
@@ -252,7 +261,9 @@ class Ytmusic {
             if (client.referer != null && isUsingReferer) {
                 append("Referer", client.referer)
             }
-            if (setLogin) {
+            val sessionUsable =
+                now().toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds() >= authCooldownUntilMs
+            if (setLogin && sessionUsable) {
                 val cookie = customCookie ?: this@Ytmusic.cookie
                 cookie?.let { cookie ->
                     append("Cookie", cookie)
@@ -260,7 +271,6 @@ class Ytmusic {
                     val currentTime = now().toInstant(TimeZone.currentSystemDefault()).epochSeconds / 1000
                     val sapisidCookie = cookieMap["SAPISID"] ?: cookieMap["__Secure-3PAPISID"]
                     val sapisidHash = sha1("$currentTime $sapisidCookie https://music.youtube.com")
-                    Logger.d(TAG, "SAPI SID Hash: SAPISIDHASH ${currentTime}_$sapisidHash")
                     append("Authorization", "SAPISIDHASH ${currentTime}_$sapisidHash")
                 }
             }
@@ -276,7 +286,6 @@ class Ytmusic {
             val currentTime = now().toInstant(TimeZone.currentSystemDefault()).epochSeconds / 1000
             val sapisidCookie = cookieMap["SAPISID"] ?: cookieMap["__Secure-3PAPISID"]
             val sapisidHash = sha1("$currentTime $sapisidCookie https://music.youtube.com")
-            Logger.d(TAG, "SAPI SID Hash: SAPISIDHASH ${currentTime}_$sapisidHash")
             "SAPISIDHASH ${currentTime}_$sapisidHash"
         }
 
@@ -731,6 +740,12 @@ class Ytmusic {
         httpClient.get(MELORA_UPDATES_URL) {
             contentType(ContentType.Application.Json)
         }
+
+    /** Raw MELORA update manifest. Parsing and validation happen in the domain layer. */
+    suspend fun meloraUpdatesManifest() = httpClient.get(MELORA_UPDATES_URL)
+
+    /** Plain-text release notes from an already validated MELORA URL. */
+    suspend fun meloraReleaseNotes(url: String) = httpClient.get(url)
 
     /** MELORA-owned, versioned signing-trust manifest. Never a third-party key source. */
     suspend fun meloraTrustManifest() = httpClient.get(Config.MELORA_TRUST_MANIFEST_URL)

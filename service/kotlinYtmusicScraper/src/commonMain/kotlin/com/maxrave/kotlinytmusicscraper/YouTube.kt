@@ -917,6 +917,14 @@ class YouTube {
     suspend fun getMeloraTrustManifest(): Result<String> =
         runCatching { ytMusic.meloraTrustManifest().bodyAsText() }
 
+    /** Raw MELORA update manifest. The legacy typed F-Droid check stays untouched. */
+    suspend fun getMeloraUpdatesManifest(): Result<String> =
+        runCatching { ytMusic.meloraUpdatesManifest().bodyAsText() }
+
+    /** Release notes text; the caller must validate the URL against the manifest first. */
+    suspend fun getMeloraReleaseNotes(url: String): Result<String> =
+        runCatching { ytMusic.meloraReleaseNotes(url).bodyAsText() }
+
     suspend fun newRelease(): Result<ExplorePage> =
         runCatching {
             val response =
@@ -1356,7 +1364,7 @@ class YouTube {
                         ?.visitorData
             Logger.d(TAG, "Visitor Data ${if (visitorData.isNullOrEmpty()) "absent" else "present"}")
             Logger.d(TAG, "New Cookie ${if (cookie.isEmpty()) "absent" else "present"}")
-            Logger.d(TAG, "Playback Tracking $playbackTracking")
+            Logger.d(TAG, "Playback tracking ${if (playbackTracking == null) "absent" else "present"}")
             return Triple(cookie, visitorData ?: this@YouTube.visitorData ?: "", playbackTracking)
         } catch (e: Exception) {
             e.printStackTrace()
@@ -1458,12 +1466,10 @@ class YouTube {
                     ?.let { addAll(it) }
             },
         )
-        listUrlSig.forEach {
-            Logger.d(TAG, "YouTube NewPipe URL $it")
-        }
+        Logger.d(TAG, "YouTube NewPipe candidate URLs: ${listUrlSig.size}")
         val randomUrl = listUrlSig.randomOrNull() ?: return null
         if (listUrlSig.isNotEmpty() && !is403Url(randomUrl)) {
-            Logger.d(TAG, "YouTube NewPipe Found URL $randomUrl")
+            Logger.d(TAG, "YouTube NewPipe usable URL found")
             return decodedSigResponse
         } else {
             Logger.d(TAG, "YouTube NewPipe No URL Found")
@@ -1713,9 +1719,7 @@ class YouTube {
         cpn: String,
         playlistId: String?,
     ): Result<Pair<Int, Float>> {
-        Logger.d(TAG, "playbackUrl $playbackUrl")
-        Logger.d(TAG, "atrUrl $atrUrl")
-        Logger.d(TAG, "watchtimeUrl $watchtimeUrl")
+        Logger.d(TAG, "initPlayback: ${playbackUrl.isNotBlank()} urls supplied")
         return runCatching {
             ytMusic.initPlayback(playbackUrl, cpn, null, playlistId).status.value.let { status ->
                 if (status == 204) {
@@ -1990,7 +1994,7 @@ class YouTube {
                     .bodyAsText()
                     .removePrefix(")]}'\n")
             val accountSwitcherEndpointResponse = ytMusic.normalJson.decodeFromString<AccountSwitcherEndpointResponse>(res)
-            Logger.d(TAG, "Account List Response: $accountSwitcherEndpointResponse")
+            Logger.d(TAG, "Account list contains ${accountSwitcherEndpointResponse.toListAccountInfo().size} account(s)")
             accountSwitcherEndpointResponse.toListAccountInfo()
         }
 

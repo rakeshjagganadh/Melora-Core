@@ -25,6 +25,9 @@ import com.maxrave.domain.manager.DataStoreManager.Values.REPEAT_MODE_OFF
 import com.maxrave.domain.manager.DataStoreManager.Values.REPEAT_ONE
 import com.maxrave.domain.manager.DataStoreManager.Values.SIMPMUSIC
 import com.maxrave.domain.manager.DataStoreManager.Values.TRUE
+import com.maxrave.data.security.SessionAuthPolicy
+import com.maxrave.data.security.SessionCipher
+import com.maxrave.data.security.SessionEnvelope
 import com.maxrave.logger.Logger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -208,7 +211,7 @@ internal class DataStoreManagerImpl(
 
     override val cookie: Flow<String> =
         settingsDataStore.data.map { preferences ->
-            preferences[COOKIE] ?: ""
+            SessionCipher.reveal(preferences[COOKIE] ?: "")
         }
 
     override val pageId: Flow<String> =
@@ -228,9 +231,32 @@ internal class DataStoreManagerImpl(
     ) {
         withContext(Dispatchers.IO) {
             settingsDataStore.edit { settings ->
-                settings[COOKIE] = cookie
+                settings[COOKIE] = SessionCipher.protect(cookie)
                 settings[PAGE_ID] = pageId ?: ""
                 settings[AUTH_USER] = authUser
+            }
+        }
+    }
+
+    override suspend fun migrateLegacyCredentials() {
+        withContext(Dispatchers.IO) {
+            val raw = settingsDataStore.data.first()[COOKIE] ?: ""
+            if (raw.isEmpty()) return@withContext
+            if (!SessionEnvelope.isProtected(raw)) {
+                // Re-encrypt in place; the decrypted value is never logged.
+                settingsDataStore.edit { it[COOKIE] = SessionCipher.protect(raw) }
+                return@withContext
+            }
+            // Key loss / undecryptable credential: never claim an authenticated session.
+            if (SessionAuthPolicy.isUnusable(raw)) {
+                settingsDataStore.edit { settings ->
+                    settings[COOKIE] = ""
+                    settings[PAGE_ID] = ""
+                    settings[AUTH_USER] = 0
+                    settings[LOGGED_IN] = FALSE
+                    settings[stringPreferencesKey("AccountName")] = ""
+                    settings[stringPreferencesKey("AccountThumbUrl")] = ""
+                }
             }
         }
     }
@@ -1284,6 +1310,23 @@ internal class DataStoreManagerImpl(
         }
     }
 
+    override val updateVariant: Flow<String?> =
+        settingsDataStore.data.map { preferences ->
+            preferences[UPDATE_VARIANT]
+        }
+
+    override suspend fun setUpdateVariantIfUnset(variant: String) {
+        if (variant != "full" && variant != "foss") return
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                val existing = settings[UPDATE_VARIANT]
+                if (existing != "full" && existing != "foss") {
+                    settings[UPDATE_VARIANT] = variant
+                }
+            }
+        }
+    }
+
     override val playbackSpeed =
         settingsDataStore.data.map { preferences ->
             preferences[PLAYBACK_SPEED] ?: 1.0f
@@ -1940,6 +1983,7 @@ internal class DataStoreManagerImpl(
         val YOUTUBE_LOGIN_DIALOG_LAST_SHOWN_AT = intPreferencesKey("youtube_login_dialog_last_shown_at")
         val AUTO_CHECK_FOR_UPDATES = stringPreferencesKey("auto_check_for_updates")
         val UPDATE_CHANNEL = stringPreferencesKey("update_channel")
+        val UPDATE_VARIANT = stringPreferencesKey("melora_update_variant")
         val PLAYBACK_SPEED = floatPreferencesKey("playback_speed")
         val PITCH = intPreferencesKey("pitch")
         val OPEN_APP_TIME = intPreferencesKey("open_app_time")

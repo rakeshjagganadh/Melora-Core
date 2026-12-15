@@ -3,6 +3,7 @@ package com.maxrave.data.repository
 import com.maxrave.data.db.MusicDatabase
 import com.maxrave.data.db.datasource.LocalDataSource
 import com.maxrave.data.io.fileSystem
+import com.maxrave.data.security.SessionAuthPolicy
 import com.maxrave.domain.data.entities.NotificationEntity
 import com.maxrave.domain.data.model.cookie.CookieItem
 import com.maxrave.domain.data.model.library.LibraryCollectionPreview
@@ -10,6 +11,7 @@ import com.maxrave.domain.data.model.library.LibraryOverview
 import com.maxrave.domain.data.model.promo.Promo
 import com.maxrave.domain.data.type.RecentlyType
 import com.maxrave.domain.manager.DataStoreManager
+import com.maxrave.domain.manager.DataStoreManager.Values.TRUE
 import com.maxrave.domain.repository.CommonRepository
 import com.maxrave.kotlinytmusicscraper.YouTube
 import com.maxrave.kotlinytmusicscraper.models.YouTubeLocale
@@ -21,11 +23,13 @@ import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import okio.IOException
 import okio.Path.Companion.toPath
@@ -44,14 +48,28 @@ internal class CommonRepositoryImpl(
     private val spotify: Spotify,
     private val aiClient: AiClient,
 ) : CommonRepository {
+    private var sessionDataStore: DataStoreManager? = null
+
     @OptIn(ExperimentalTime::class)
     override fun init(
         cookiePath: String,
         dataStoreManager: DataStoreManager,
         isDevBuild: Boolean,
     ) {
+        sessionDataStore = dataStoreManager
+        // Reconcile synchronously, before the path is exposed and before any extractor uses it.
+        runBlocking(Dispatchers.IO) {
+            val loggedIn = dataStoreManager.loggedIn.first() == TRUE
+            val cookie = dataStoreManager.cookie.first()
+            val netscapeCookie = localDataSource.getUsedGoogleAccount()?.netscapeCookie
+            youTube.cookie = cookie.ifEmpty { null }
+            reconcileCookieFile(cookiePath, loggedIn, cookie, netscapeCookie)
+        }
         youTube.cookiePath = cookiePath.toPath()
         coroutineScope.launch {
+            // Idempotent: repeated launches and interrupted runs leave valid sessions intact.
+            runCatching { migrateStoredCredentials() }
+                .onFailure { Logger.w("Auth", "Session storage migration deferred: ${it.message}") }
             val resetSpotifyToken =
                 launch {
                     dataStoreManager.setSpotifyClientToken("")
@@ -86,11 +104,10 @@ internal class CommonRepositoryImpl(
                         } else {
                             youTube.cookie = null
                         }
-                        Logger.d("YouTube", "New cookie")
-                        localDataSource.getUsedGoogleAccount()?.netscapeCookie?.let {
-                            writeTextToFile(it, cookiePath)
-                            Logger.w("YouTube", "Wrote cookie to file")
-                        }
+                        val loggedIn = dataStoreManager.loggedIn.first() == TRUE
+                        val netscapeCookie = localDataSource.getUsedGoogleAccount()?.netscapeCookie
+                        reconcileCookieFile(cookiePath, loggedIn, cookie, netscapeCookie)
+                        Logger.d("YouTube", "Cookie state reconciled")
                     }
                 }
             val pageIdJob =
@@ -98,10 +115,6 @@ internal class CommonRepositoryImpl(
                     dataStoreManager.pageId.distinctUntilChanged().collectLatest { pageId ->
                         youTube.pageId = pageId.ifEmpty { null }
                         Logger.d("YouTube", "New pageId")
-                        localDataSource.getUsedGoogleAccount()?.netscapeCookie?.let {
-                            writeTextToFile(it, cookiePath)
-                            Logger.w("YouTube", "Wrote cookie to file")
-                        }
                     }
                 }
             val authUserJob =
@@ -368,6 +381,32 @@ internal class CommonRepositoryImpl(
             e.printStackTrace()
             return false
         }
+    }
+
+    override suspend fun deleteFile(filePath: String): Boolean =
+        try {
+            fileSystem().delete(filePath.toPath())
+            true
+        } catch (_: IOException) {
+            false
+        }
+
+    private suspend fun reconcileCookieFile(
+        cookiePath: String,
+        loggedIn: Boolean,
+        cookie: String,
+        netscapeCookie: String?,
+    ) {
+        if (SessionAuthPolicy.shouldWriteCookieFile(loggedIn, cookie, netscapeCookie)) {
+            writeTextToFile(checkNotNull(netscapeCookie), cookiePath)
+        } else {
+            deleteFile(cookiePath)
+        }
+    }
+
+    override suspend fun migrateStoredCredentials() {
+        sessionDataStore?.migrateLegacyCredentials()
+        localDataSource.migrateStoredAccountCookies()
     }
 
     /**

@@ -516,7 +516,7 @@ internal class MediaServiceHandlerImpl(
                                 println("format in viewModel: $formatTemp")
                                 Logger.d(TAG, "Collect format ${formatTemp.videoId}")
                                 Logger.w(TAG, "Format expire at ${formatTemp.expiredTime}")
-                                Logger.i(TAG, "AtrUrl ${formatTemp.playbackTrackingAtrUrl}")
+                                Logger.i(TAG, "Playback tracking URL present")
                                 initPlayback(
                                     formatTemp.playbackTrackingVideostatsPlaybackUrl,
                                     formatTemp.playbackTrackingAtrUrl,
