@@ -14,6 +14,7 @@ class UpdateSelectionTest {
             UpdateSelection.select(
                 manifest = UpdateFixtures.validManifest,
                 currentVersionCode = 63,
+                currentVersionName = "2.5.1",
                 variant = UpdateVariant.FULL,
                 supportedAbis = listOf(UpdateAbi.ARM64_V8A),
             )
@@ -29,6 +30,7 @@ class UpdateSelectionTest {
                 UpdateSelection.select(
                     manifest = UpdateFixtures.validManifest,
                     currentVersionCode = current,
+                    currentVersionName = "2.6.0",
                     variant = UpdateVariant.FULL,
                     supportedAbis = listOf(UpdateAbi.ARM64_V8A),
                 ),
@@ -52,6 +54,7 @@ class UpdateSelectionTest {
             UpdateSelection.select(
                 manifest = manifest,
                 currentVersionCode = 63,
+                currentVersionName = "2.5.1",
                 variant = UpdateVariant.FULL,
                 supportedAbis = listOf(UpdateAbi.ARM64_V8A),
             ),
@@ -65,6 +68,7 @@ class UpdateSelectionTest {
                 UpdateSelection.select(
                     manifest = UpdateFixtures.validManifest,
                     currentVersionCode = 63,
+                currentVersionName = "2.5.1",
                     variant = variant,
                     supportedAbis = listOf(UpdateAbi.ARM64_V8A),
                 ),
@@ -93,6 +97,7 @@ class UpdateSelectionTest {
             UpdateSelection.select(
                 manifest = manifest,
                 currentVersionCode = 63,
+                currentVersionName = "2.5.1",
                 variant = UpdateVariant.FOSS,
                 supportedAbis = listOf(UpdateAbi.ARM64_V8A),
             ),
@@ -114,6 +119,7 @@ class UpdateSelectionTest {
             UpdateSelection.select(
                 manifest = manifest,
                 currentVersionCode = 63,
+                currentVersionName = "2.5.1",
                 variant = UpdateVariant.FULL,
                 supportedAbis = listOf(UpdateAbi.ARM64_V8A),
             ),
@@ -142,6 +148,7 @@ class UpdateSelectionTest {
             UpdateSelection.select(
                 manifest = manifest,
                 currentVersionCode = 63,
+                currentVersionName = "2.5.1",
                 variant = UpdateVariant.FULL,
                 supportedAbis = listOf(UpdateAbi.X86_64, UpdateAbi.ARM64_V8A),
             )
@@ -158,9 +165,49 @@ class UpdateSelectionTest {
             UpdateSelection.select(
                 manifest = manifest,
                 currentVersionCode = 63,
+                currentVersionName = "2.5.1",
                 variant = UpdateVariant.FULL,
                 supportedAbis = listOf(UpdateAbi.ARM64_V8A),
             ),
         )
+    }
+
+    @Test
+    fun below_minimum_supported_version_is_not_offered() {
+        // Fixture release (64) declares minAppVersion 2.5.1; a 2.5.0 install must not be offered it.
+        assertNull(
+            UpdateSelection.select(
+                manifest = UpdateFixtures.validManifest,
+                currentVersionCode = 62,
+                currentVersionName = "2.5.0",
+                variant = UpdateVariant.FULL,
+                supportedAbis = listOf(UpdateAbi.ARM64_V8A),
+            ),
+        )
+    }
+
+    @Test
+    fun exactly_minimum_supported_version_is_offered() {
+        val selected =
+            UpdateSelection.select(
+                manifest = UpdateFixtures.validManifest,
+                currentVersionCode = 63,
+                currentVersionName = "2.5.1",
+                variant = UpdateVariant.FULL,
+                supportedAbis = listOf(UpdateAbi.ARM64_V8A),
+            )
+        assertNotNull(selected)
+        assertEquals(64, selected.release.versionCode)
+    }
+
+    @Test
+    fun eligibility_requires_full_variant_and_production_package() {
+        assertEquals(true, UpdateEligibility.isEligible(UpdateVariant.FULL, "org.melora.music", "org.melora.music"))
+        assertEquals(false, UpdateEligibility.isEligible(UpdateVariant.FOSS, "org.melora.music", "org.melora.music"))
+        // Vivo carries the Full feature set under a different package: never eligible.
+        assertEquals(false, UpdateEligibility.isEligible(UpdateVariant.FULL, "com.spotify.music", "org.melora.music"))
+        // Debug builds carry the .dev applicationId suffix: never eligible for production offers.
+        assertEquals(false, UpdateEligibility.isEligible(UpdateVariant.FULL, "org.melora.music.dev", "org.melora.music"))
+        assertEquals(false, UpdateEligibility.isEligible(UpdateVariant.FULL, "org.example.other", "org.melora.music"))
     }
 }

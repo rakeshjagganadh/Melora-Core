@@ -6,6 +6,7 @@ import com.maxrave.domain.data.model.update.UpdateArtifact
 import com.maxrave.domain.data.model.update.UpdateManifest
 import com.maxrave.domain.data.model.update.UpdateRelease
 import com.maxrave.domain.data.model.update.UpdateVariant
+import com.maxrave.domain.trust.MeloraTrust
 
 /**
  * Distribution-specific gate. FOSS builds must not offer APKs downloaded outside the FOSS
@@ -16,16 +17,32 @@ object UpdateDistributionPolicy {
     fun selfUpdateAllowed(variant: UpdateVariant): Boolean = variant == UpdateVariant.FULL
 }
 
+/**
+ * Authoritative eligibility for self-updating, from compiled build facts only.
+ *
+ * Debug builds are excluded by identity: the debug build type applies the `.dev` applicationId
+ * suffix, so its package never equals the production package. Vivo builds carry the Full
+ * feature set but under the vivo package, so they are likewise excluded here.
+ */
+object UpdateEligibility {
+    fun isEligible(
+        variant: UpdateVariant,
+        packageId: String,
+        expectedPackageId: String,
+    ): Boolean = variant == UpdateVariant.FULL && packageId == expectedPackageId
+}
+
 /** Pure "which artifact, if any, may be offered" policy. No network, no Android APIs. */
 object UpdateSelection {
     /**
-     * [variant] comes from the persisted marker; null (missing or invalid) selects nothing.
-     * [currentVersionCode] is authoritative — versionName is display-only.
-     * [supportedAbis] is in device preference order, as reported by the platform.
+     * [variant] is the compiled build variant supplied by the caller; a persisted marker must
+     * never override it. [currentVersionCode] decides newness; [currentVersionName] is only
+     * compared against the release's minimum supported version.
      */
     fun select(
         manifest: UpdateManifest,
         currentVersionCode: Int,
+        currentVersionName: String,
         variant: UpdateVariant?,
         supportedAbis: List<UpdateAbi>,
     ): CompatibleUpdate? {
@@ -35,7 +52,10 @@ object UpdateSelection {
         val release =
             manifest.releases
                 .filter { it.versionCode > currentVersionCode }
-                .maxByOrNull { it.versionCode }
+                .filter { release ->
+                    val minimum = release.minAppVersion
+                    minimum == null || MeloraTrust.compareVersions(currentVersionName, minimum) >= 0
+                }.maxByOrNull { it.versionCode }
                 ?: return null
         val artifact = artifactFor(release, variant, supportedAbis) ?: return null
         return CompatibleUpdate(release, artifact)

@@ -18,11 +18,14 @@ import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.repository.UpdateRepository
 import com.maxrave.domain.trust.MeloraTrust
 import com.maxrave.domain.trust.MeloraTrustManifest
+import com.maxrave.domain.update.ManifestFetchOutcome
+import com.maxrave.domain.update.UpdateManifestFetchPolicy
 import com.maxrave.domain.update.UpdateManifestParser
-import com.maxrave.domain.update.UpdateManifestResolver
 import com.maxrave.domain.update.UpdateSelection
 import com.maxrave.domain.utils.Resource
 import com.maxrave.kotlinytmusicscraper.YouTube
+import com.maxrave.logger.Logger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -39,10 +42,15 @@ internal class UpdateRepositoryImpl(
     private val apkInspector: ApkInspector = platformApkInspector(),
     private val cacheDirectory: String = updateCacheDirectory(),
     private val trustedFingerprintsProvider: (suspend (String) -> List<String>)? = null,
+    // Test seam for the manifest request; production delegates to the scraper client. A null
+    // result (or a thrown exception, rethrown only for cancellation) means the fetch failed.
+    private val manifestFetcher: suspend () -> String? = { youTube.getMeloraUpdatesManifest().getOrNull() },
 ) : UpdateRepository {
     companion object {
         private const val TRUST_CACHE_KEY = "melora_trust_manifest_cache"
         private const val UPDATE_CACHE_KEY = "melora_update_manifest_cache"
+        private const val UPDATE_CACHE_AT_KEY = "melora_update_manifest_cache_at"
+        private const val TAG = "UpdateManifest"
     }
     override fun checkForGithubReleaseUpdate(): Flow<Resource<UpdateData>> =
         flow {
@@ -115,46 +123,67 @@ internal class UpdateRepositoryImpl(
             )
         }.flowOn(Dispatchers.IO)
 
-    override fun getUpdateManifest(): Flow<Resource<UpdateManifest>> =
+    override fun getUpdateManifest(): Flow<ManifestFetchOutcome> =
         flow {
-            val remoteRaw = youTube.getMeloraUpdatesManifest().getOrNull()
+            val remoteRaw =
+                try {
+                    manifestFetcher()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Logger.w(TAG, "manifest fetch failed: ${e::class.simpleName}")
+                    null
+                }
             val cachedRaw = dataStoreManager.getString(UPDATE_CACHE_KEY).first()
-            val resolved =
-                UpdateManifestResolver.resolve(remoteRaw, cachedRaw, Config.MELORA_APPLICATION_ID)
-            val manifest = resolved.manifest
-            if (manifest == null) {
-                emit(Resource.Error<UpdateManifest>("No valid MELORA update manifest is available"))
-                return@flow
+            val cachedAtMillis = dataStoreManager.getString(UPDATE_CACHE_AT_KEY).first()?.toLongOrNull()
+            val nowMillis = System.currentTimeMillis()
+            val outcome =
+                UpdateManifestFetchPolicy.resolve(
+                    remoteRaw = remoteRaw,
+                    cachedRaw = cachedRaw,
+                    cachedAtMillis = cachedAtMillis,
+                    nowMillis = nowMillis,
+                    expectedPackageId = Config.MELORA_APPLICATION_ID,
+                )
+            when (outcome) {
+                is ManifestFetchOutcome.Success -> {
+                    // Only a fully validated remote manifest may replace the cache.
+                    if (!outcome.fromCache && remoteRaw != null) {
+                        dataStoreManager.putString(UPDATE_CACHE_KEY, remoteRaw)
+                        dataStoreManager.putString(UPDATE_CACHE_AT_KEY, nowMillis.toString())
+                    }
+                }
+
+                is ManifestFetchOutcome.Failure ->
+                    Logger.w(TAG, "manifest unavailable kind=${outcome.kind} fromCache=false")
             }
-            // Only a fully validated remote manifest may replace the cache.
-            if (resolved.usedRemote && remoteRaw != null) {
-                dataStoreManager.putString(UPDATE_CACHE_KEY, remoteRaw)
-            }
-            emit(Resource.Success(manifest))
+            emit(outcome)
         }.flowOn(Dispatchers.IO)
 
     override suspend fun selectCompatibleUpdate(
         manifest: UpdateManifest,
         currentVersionCode: Int,
+        currentVersionName: String,
+        variant: UpdateVariant,
         supportedAbis: List<String>,
-    ): CompatibleUpdate? {
-        val storedVariant = dataStoreManager.updateVariant.first()
-        return UpdateSelection.select(
+    ): CompatibleUpdate? =
+        UpdateSelection.select(
             manifest = manifest,
             currentVersionCode = currentVersionCode,
-            variant = UpdateVariant.from(storedVariant),
+            currentVersionName = currentVersionName,
+            variant = variant,
             supportedAbis = supportedAbis.mapNotNull { UpdateAbi.from(it) },
         )
-    }
 
     override suspend fun downloadAndVerify(
         update: CompatibleUpdate,
         currentVersionCode: Int,
         expectedVersion: String,
+        compiledVariant: UpdateVariant,
         onProgress: suspend (DownloadProgress) -> Unit,
         onVerifying: suspend () -> Unit,
     ): Result<VerifiedUpdate> {
-        val marker = dataStoreManager.updateVariant.first()
+        val marker = compiledVariant.value
         val trusted =
             trustedFingerprintsProvider?.invoke(expectedVersion)
                 ?: (getTrustedSigningFingerprints(expectedVersion).first() as? Resource.Success)?.data.orEmpty()

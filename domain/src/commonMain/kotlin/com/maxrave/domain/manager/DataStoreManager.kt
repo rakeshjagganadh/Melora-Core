@@ -397,14 +397,19 @@ interface DataStoreManager {
     suspend fun setUpdateChannel(channel: String)
 
     /**
-     * The distribution this installation was first launched as ("full" / "foss"). Persisted so
-     * an update can never silently switch variants. Null means the marker has not been written
-     * yet (an install that predates the updater); update selection then offers nothing.
+     * The distribution persisted for this installation ("full" / "foss"). This is a record for
+     * diagnostics and backwards compatibility only: update selection must use the compiled
+     * variant, never this value, so a stale marker from an earlier install can neither grant
+     * nor block updates for the build that is actually running.
      */
     val updateVariant: Flow<String?>
 
-    /** Writes the marker only when it is absent or invalid; a valid existing value is kept. */
-    suspend fun setUpdateVariantIfUnset(variant: String)
+    /**
+     * Synchronises the marker to the compiled variant, correcting a legacy incorrect value
+     * (for example a "foss" marker left by an earlier FOSS install that was later replaced
+     * in place by a Full build). No-op when the marker already matches.
+     */
+    suspend fun syncUpdateVariant(variant: String)
 
     val playbackSpeed: Flow<Float>
 
