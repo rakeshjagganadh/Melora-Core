@@ -1637,6 +1637,26 @@ internal class CrossfadeExoPlayerAdapter(
     /**
      * State transition helper - mirrors GstreamerPlayerAdapter.transitionToState()
      */
+    /**
+     * The cause chain reduced to class names, HTTP status codes and messages — enough for
+     * [com.maxrave.domain.data.player.PlayerErrorClassifier] to tell a dead source from a
+     * dead connection, without ever carrying a stream URL (those embed the listener's IP).
+     */
+    private fun PlaybackException.causeChainDetail(): String? {
+        var current: Throwable? = cause
+        if (current == null) return null
+        val parts = mutableListOf<String>()
+        var depth = 0
+        while (current != null && depth < 4) {
+            // InvalidResponseCodeException's message carries the HTTP status
+            // ("Response code: 403"); the class name plus that is all the classifier needs.
+            parts += "${current.javaClass.simpleName}: ${current.message.orEmpty()}"
+            current = current.cause
+            depth++
+        }
+        return parts.joinToString(" <- ")
+    }
+
     private fun propagatePlayerError(error: PlaybackException) {
         val genericError =
             PlayerError(
@@ -1647,6 +1667,7 @@ internal class CrossfadeExoPlayerAdapter(
                     },
                 errorCodeName = error.errorCodeName,
                 message = error.message,
+                detail = error.causeChainDetail(),
             )
         Logger.e(TAG, "Playback error: ${error.message}")
         listeners.forEach { it.onPlayerError(genericError) }
@@ -1717,6 +1738,7 @@ internal class CrossfadeExoPlayerAdapter(
                             errorCode = 403,
                             errorCodeName = "ERROR_UNKNOWN",
                             message = "Can not extract playable URL or playback error",
+                            detail = "Can not extract playable URL or playback error",
                         ),
                     )
                 }

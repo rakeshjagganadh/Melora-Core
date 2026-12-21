@@ -2918,7 +2918,7 @@ internal class MediaServiceHandlerImpl(
             PlayerConstants.ERROR_CODE_TIMEOUT -> {
                 Logger.e("Player Error", "onPlayerError (${error.errorCode}): ${error.message}")
                 if (isAppInForeground()) {
-                    showToast(ToastType.PlayerError(error.errorCodeName))
+                    showToast(ToastType.PlayerError(error.errorCodeName, error.detail))
                 } else {
                     Logger.w("Player Error", "App is not in foreground, skipping toast")
                 }
@@ -2929,7 +2929,7 @@ internal class MediaServiceHandlerImpl(
                 Logger.e("Player Error", "onPlayerError (${error.errorCode}): ${error.message}")
                 pushPlayerError(error)
                 if (isAppInForeground()) {
-                    showToast(ToastType.PlayerError(error.errorCodeName))
+                    showToast(ToastType.PlayerError(error.errorCodeName, error.detail))
                 } else {
                     Logger.w("Player Error", "App is not in foreground, skipping toast")
                 }
