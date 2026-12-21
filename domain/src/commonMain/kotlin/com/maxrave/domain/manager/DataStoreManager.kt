@@ -388,6 +388,16 @@ interface DataStoreManager {
 
     suspend fun setYoutubeLoginDialogLastShownAt(count: Int)
 
+    /** Gratitude dialog launch counter; independent of the YouTube login warning counter. */
+    val gratitudeLaunchCount: Flow<Int>
+
+    /** Launch number at which the gratitude dialog was last shown; 0 = never shown. */
+    val gratitudeLastShownAt: Flow<Int>
+
+    suspend fun incrementGratitudeLaunchCount()
+
+    suspend fun setGratitudeLastShownAt(count: Int)
+
     val autoCheckForUpdates: Flow<String>
 
     suspend fun setAutoCheckForUpdates(autoCheck: Boolean)

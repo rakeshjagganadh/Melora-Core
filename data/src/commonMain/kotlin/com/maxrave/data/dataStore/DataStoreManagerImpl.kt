@@ -1278,6 +1278,33 @@ internal class DataStoreManagerImpl(
         }
     }
 
+    override val gratitudeLaunchCount: Flow<Int> =
+        settingsDataStore.data.map { preferences ->
+            preferences[GRATITUDE_LAUNCH_COUNT] ?: 0
+        }
+
+    override val gratitudeLastShownAt: Flow<Int> =
+        settingsDataStore.data.map { preferences ->
+            preferences[GRATITUDE_LAST_SHOWN_AT] ?: 0
+        }
+
+    override suspend fun incrementGratitudeLaunchCount() {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                val current = settings[GRATITUDE_LAUNCH_COUNT] ?: 0
+                settings[GRATITUDE_LAUNCH_COUNT] = current + 1
+            }
+        }
+    }
+
+    override suspend fun setGratitudeLastShownAt(count: Int) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[GRATITUDE_LAST_SHOWN_AT] = count
+            }
+        }
+    }
+
     override val autoCheckForUpdates =
         settingsDataStore.data.map { preferences ->
             preferences[AUTO_CHECK_FOR_UPDATES] ?: TRUE
@@ -1984,6 +2011,8 @@ internal class DataStoreManagerImpl(
         val SHOULD_SHOW_LOG_IN_REQUIRED_ALERT = stringPreferencesKey("should_show_log_in_required_alert")
         val YOUTUBE_LOGIN_DIALOG_LAUNCH_COUNT = intPreferencesKey("youtube_login_dialog_launch_count")
         val YOUTUBE_LOGIN_DIALOG_LAST_SHOWN_AT = intPreferencesKey("youtube_login_dialog_last_shown_at")
+        val GRATITUDE_LAUNCH_COUNT = intPreferencesKey("melora_gratitude_launch_count")
+        val GRATITUDE_LAST_SHOWN_AT = intPreferencesKey("melora_gratitude_last_shown_at")
         val AUTO_CHECK_FOR_UPDATES = stringPreferencesKey("auto_check_for_updates")
         val UPDATE_CHANNEL = stringPreferencesKey("update_channel")
         val UPDATE_VARIANT = stringPreferencesKey("melora_update_variant")
