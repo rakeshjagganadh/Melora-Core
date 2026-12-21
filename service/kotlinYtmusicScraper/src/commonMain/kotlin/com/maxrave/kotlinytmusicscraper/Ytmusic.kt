@@ -486,12 +486,14 @@ class Ytmusic {
         playlistId: String?,
         cpn: String?,
         signatureTimestamp: Int? = null,
+        setLogin: Boolean = true,
+        visitorDataOverride: String? = null,
     ) = httpClient.post("player") {
-        ytClient(client, setLogin = true)
+        ytClient(client, setLogin = setLogin)
         setBody(
             PlayerBody(
                 context =
-                    client.toContext(locale, visitorData).let {
+                    client.toContext(locale, visitorDataOverride ?: visitorData).let {
                         if (client == TVHTML5) {
                             it.copy(
                                 thirdParty =

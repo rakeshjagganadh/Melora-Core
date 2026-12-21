@@ -1389,7 +1389,10 @@ class YouTube {
         var sigResponse: PlayerResponse?
         Logger.d(TAG, "YouTube TempRes ${tempRes.playabilityStatus}")
         if (tempRes.playabilityStatus.status != "OK") {
-            return null
+            // Both the signed-in and the anonymous WEB_REMIX attempts were refused. The
+            // extractor tiers do not depend on that response, so rebuild the format list
+            // from their streams instead of failing the track outright.
+            return extractorOnlyResponse(videoId, tempRes, preferredAudioLanguage)
         } else {
             sigResponse = tempRes
         }
@@ -1484,6 +1487,92 @@ class YouTube {
         }
     }
 
+    /**
+     * A player response rebuilt from extractor streams alone, for when WEB_REMIX refuses the
+     * track outright (expired session, distrusted visitor id, bot check). The extractor tiers
+     * solve their URLs independently, so playback survives a refusal that never reaches them
+     * on the normal path. Metadata that only WEB_REMIX carries (loudness, exact bitrate) is
+     * absent — the format rows carry what the player and the format table need, and the
+     * response keeps the refused one's videoDetails. Null when no tier produced a usable
+     * audio stream, or when the health check rejects the URLs.
+     */
+    private suspend fun extractorOnlyResponse(
+        videoId: String,
+        tempRes: PlayerResponse,
+        preferredAudioLanguage: String?,
+    ): PlayerResponse? {
+        val streamsList = ytMusic.getNewPipePlayer(videoId).orderByAudioTrack(preferredAudioLanguage)
+        val formats = streamsList.mapNotNull { (itag, url) -> synthFormat(itag, url) }
+        if (formats.none { it.itag in ITAG.AUDIO }) {
+            Logger.d(TAG, "Extractor-only fallback found no audio stream for $videoId")
+            return null
+        }
+        val randomUrl = formats.randomOrNull()?.url
+        if (randomUrl == null || is403Url(randomUrl)) {
+            Logger.d(TAG, "Extractor-only fallback URLs rejected for $videoId")
+            return null
+        }
+        Logger.d(TAG, "Extractor-only fallback rebuilt ${formats.size} formats for $videoId")
+        return tempRes.copy(
+            playabilityStatus = tempRes.playabilityStatus.copy(status = "OK", reason = null),
+            streamingData =
+                PlayerResponse.StreamingData(
+                    hlsManifestUrl = streamsList.firstOrNull { it.first == 96 }?.second,
+                    formats = null,
+                    adaptiveFormats = formats,
+                    // Extractor responses carry no expiry; YouTube stream URLs live about
+                    // six hours, and the resolver re-checks the cached row around that.
+                    expiresInSeconds = 21_600,
+                ),
+        )
+    }
+
+    /**
+     * One format row for an extractor (itag, url) pair, or null for an itag this app does not
+     * play. Width is the audio marker downstream (`Format.isAudio` is `width == null`), so
+     * audio rows leave it null and video rows carry their nominal size.
+     */
+    private fun synthFormat(
+        itag: Int,
+        url: String,
+    ): PlayerResponse.StreamingData.Format? {
+        val (mimeType, width, height) =
+            when (itag) {
+                ITAG.AUDIO_OPUS_LOW, ITAG.AUDIO_OPUS_MEDIUM, ITAG.AUDIO_OPUS_HIGH, 249 ->
+                    Triple("audio/webm; codecs=\"opus\"", null, null)
+
+                ITAG.AUDIO_AAC_HIGH, 140, 139 ->
+                    Triple("audio/mp4; codecs=\"mp4a.40.2\"", null, null)
+
+                ITAG.VIDEO_360P -> Triple("video/mp4; codecs=\"avc1.4d401e\"", 640, 360)
+                135 -> Triple("video/mp4; codecs=\"avc1.4d401f\"", 854, 480)
+                ITAG.VIDEO_720P -> Triple("video/mp4; codecs=\"avc1.64001f\"", 1280, 720)
+                ITAG.VIDEO_1080P -> Triple("video/mp4; codecs=\"avc1.640028\"", 1920, 1080)
+                248 -> Triple("video/webm; codecs=\"vp9\"", 1920, 1080)
+                else -> return null
+            }
+        return PlayerResponse.StreamingData.Format(
+            itag = itag,
+            url = url,
+            mimeType = mimeType,
+            bitrate = 0,
+            width = width,
+            height = height,
+            contentLength = url.let(::contentLengthOf),
+            quality = "",
+            fps = null,
+            qualityLabel = null,
+            averageBitrate = null,
+            audioQuality = null,
+            approxDurationMs = null,
+            audioSampleRate = null,
+            audioChannels = null,
+            loudnessDb = null,
+            lastModified = null,
+            signatureCipher = null,
+        )
+    }
+
     fun isManifestUrl(url: String): Boolean = url.contains(".m3u8") || url.contains(".mpd") || url.contains("manifest")
 
     /**
@@ -1565,7 +1654,11 @@ class YouTube {
                     }.joinToString("")
 
             var decodedSigResponse: PlayerResponse? = null
-            val tempRes =
+
+            suspend fun fetchTempRes(
+                setLogin: Boolean,
+                visitorOverride: String?,
+            ): PlayerResponse =
                 ytMusic
                     .player(
                         WEB_REMIX,
@@ -1582,6 +1675,8 @@ class YouTube {
                                         .date
                                 epoch.daysUntil(today)
                             },
+                        setLogin = setLogin,
+                        visitorDataOverride = visitorOverride,
                     ).body<PlayerResponse>()
                     .let {
                         val fexp =
@@ -1636,6 +1731,8 @@ class YouTube {
                         )
                     }
 
+            var tempRes = fetchTempRes(setLogin = true, visitorOverride = null)
+
             // A live broadcast has no fixed-length formats to decode: it plays from one HLS
             // playlist. videoDetails is present even on a response this client was refused, so the
             // check comes before anything that requires an OK status.
@@ -1647,6 +1744,26 @@ class YouTube {
                         ?: ytMusic.getLiveHlsUrl(videoId)
                         ?: throw RuntimeException("No live HLS URL found for $videoId")
                 return@runCatching Triple(cpn, tempRes.asLiveStream(liveHlsUrl), MediaType.Video)
+            }
+
+            // WEB_REMIX refuses a request for reasons that have nothing to do with the track:
+            // an expired or down-scoped session, or a visitor id YouTube has stopped trusting
+            // for the player endpoint. Both used to fail the whole play, with the extractor
+            // tiers never consulted. Retry once anonymously with a fresh visitor id; if that
+            // is refused too, newPipePlayer rebuilds the formats from the extractor streams.
+            if (tempRes.playabilityStatus.status != "OK") {
+                Logger.w(
+                    TAG,
+                    "WEB_REMIX player refused $videoId (${tempRes.playabilityStatus.status}); retrying anonymously",
+                )
+                runCatching { fetchTempRes(setLogin = false, visitorOverride = visitorData()) }
+                    .onSuccess { retry ->
+                        if (retry.playabilityStatus.status == "OK") {
+                            tempRes = retry
+                        }
+                    }.onFailure {
+                        Logger.w(TAG, "Anonymous player retry failed for $videoId: ${it.message}")
+                    }
             }
 
             val response = newPipePlayer(videoId, tempRes, preferredAudioLanguage)
