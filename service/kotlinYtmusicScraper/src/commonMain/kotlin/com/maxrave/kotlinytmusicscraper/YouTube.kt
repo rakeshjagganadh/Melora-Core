@@ -249,6 +249,13 @@ class YouTube {
         host: String,
         port: Int,
     ) {
+        // A blank host with the proxy switch on would otherwise poison every request through
+        // this client (including the update-manifest fetch) with a broken proxy config.
+        if (host.isBlank()) {
+            removeProxy()
+            Logger.w("YouTube", "proxy host is blank; proxy not applied")
+            return
+        }
         runCatching {
             if (isHttp) ProxyBuilder.http("$host:$port") else ProxyBuilder.socks(host, port)
         }.onSuccess {

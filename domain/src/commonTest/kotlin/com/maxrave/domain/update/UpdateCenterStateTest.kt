@@ -83,6 +83,17 @@ class UpdateCenterStateTest {
     }
 
     @Test
+    fun failed_check_is_failed_not_up_to_date() {
+        var state = UpdateCenterReducer.checkStarted(initial)
+        state = UpdateCenterReducer.failed(state, "NETWORK", UpdateFailureKind.NETWORK)
+        assertEquals(UpdateCenterStatus.FAILED, state.status)
+        assertEquals(UpdateFailureKind.NETWORK, state.failure)
+        state = UpdateCenterReducer.failed(state, "MANIFEST", UpdateFailureKind.MANIFEST)
+        assertEquals(UpdateCenterStatus.FAILED, state.status)
+        assertEquals(UpdateFailureKind.MANIFEST, state.failure)
+    }
+
+    @Test
     fun version_change_without_confirmation_is_never_reported_as_success() {
         val ready = UpdateCenterReducer.ready(initial, verified)
         val resumed =

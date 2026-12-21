@@ -1315,12 +1315,15 @@ internal class DataStoreManagerImpl(
             preferences[UPDATE_VARIANT]
         }
 
-    override suspend fun setUpdateVariantIfUnset(variant: String) {
+    override suspend fun syncUpdateVariant(variant: String) {
         if (variant != "full" && variant != "foss") return
         withContext(Dispatchers.IO) {
             settingsDataStore.edit { settings ->
                 val existing = settings[UPDATE_VARIANT]
-                if (existing != "full" && existing != "foss") {
+                if (existing != variant) {
+                    if (existing == "full" || existing == "foss") {
+                        Logger.w("UpdateVariant", "correcting stale marker $existing -> $variant")
+                    }
                     settings[UPDATE_VARIANT] = variant
                 }
             }
